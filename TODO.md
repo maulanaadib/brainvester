@@ -10,10 +10,10 @@
   - CLI: `brainvester schedule install | uninstall | status | preview`.
   - Mendukung jadwal berkala tiap 5 menit + pemicu saat login/bangun dari sleep (Event ID 1 Power-Troubleshooter / Logon) dengan opsi `--dry-run`.
   - Tambah unit test untuk generator konfigurasi scheduler Windows & Linux (4/4 OK).
-- [ ] **3. Modul 2 — MCP Server & Agent Skills Bridge**
-  - Tambah `mcp_server.py` (JSON-RPC 2.0 over stdio, zero external dependency) dengan tools: `brain_recall`, `brain_capture`, `brain_search`, `brain_read_wiki`, `brain_sync`.
+- [x] **3. Modul 2 — MCP Server & Agent Skills Bridge**
+  - Tambah `mcp_server.py` (JSON-RPC 2.0 over stdio, zero external dependency) dengan tools: `brain_recall`, `brain_capture`, `brain_search`, `brain_read_note`, `brain_sync`.
   - Tambah generator/exporter Agent Skills & konfigurasi bridge (`brainvester bridge export`) untuk Claude Code (hooks + skill), OpenCode, Hermes, Orca, dan T3 Code.
-  - Tambah unit test untuk protokol MCP stdio dan output bridge/skills.
+  - Tambah unit test untuk protokol MCP stdio dan output bridge/skills (3/3 OK).
 - [ ] **4. Modul 3 — Compiler Runner (`brainvester compile`)**
   - Tambah `compiler.py` untuk memproses delta `raw/inbox/` berbasis hash SHA-256 yang tercatat di `log.md`.
   - Integrasi otomatis dengan `acquire_leader_lease` / `release_leader_lease` agar tetap single-writer lintas perangkat.

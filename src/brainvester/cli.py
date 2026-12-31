@@ -6,8 +6,10 @@ import os
 import sys
 from pathlib import Path
 
+from .bridge import export_bridge_bundle
 from .capture import write_capture
 from .leader_lock import acquire_leader_lease, release_leader_lease
+from .mcp_server import BrainvesterMCPServer
 from .scheduler import (
     DEFAULT_TASK_NAME,
     build_schedule_artifacts,
@@ -179,6 +181,17 @@ def main(argv: list[str] | None = None) -> int:
     p_s_stat = sched_sub.add_parser("status", help="Check installed auto-sync scheduler status")
     p_s_stat.add_argument("--task-name", default=DEFAULT_TASK_NAME)
 
+    sub.add_parser("mcp", help="Run zero-dependency MCP stdio server for AI clients")
+
+    p_bridge = sub.add_parser(
+        "bridge",
+        help="Export MCP configs, Claude Code hooks, Hermes guide, and Agent Skills",
+    )
+    bridge_sub = p_bridge.add_subparsers(dest="bridge_action", required=True)
+    p_b_exp = bridge_sub.add_parser("export", help="Write bridge bundle to vault/.brain/bridge or --out")
+    p_b_exp.add_argument("--out", help="Optional output directory (default: <vault>/.brain/bridge)")
+    p_b_exp.add_argument("--python", dest="python_exe", help="Optional Python executable path for configs")
+
     args = parser.parse_args(argv)
     vault = _resolve_vault(args.vault)
 
@@ -258,6 +271,22 @@ def main(argv: list[str] | None = None) -> int:
         if args.schedule_action == "status":
             res = schedule_status(task_name=args.task_name)
             print(json.dumps(res, indent=2))
+            return 0
+
+    if args.command == "mcp":
+        server = BrainvesterMCPServer(vault, device=args.device)
+        return server.serve_stdio()
+
+    if args.command == "bridge":
+        if args.bridge_action == "export":
+            out_dir = Path(args.out).expanduser().resolve() if args.out else None
+            written = export_bridge_bundle(
+                vault,
+                out_dir=out_dir,
+                device=args.device,
+                python_exe=args.python_exe,
+            )
+            print(json.dumps(written, indent=2))
             return 0
 
     return 1
