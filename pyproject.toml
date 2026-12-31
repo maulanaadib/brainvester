@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brainvester"
+version = "0.1.0"
+description = "Git-backed multi-agent Second Brain engine for Obsidian vaults"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "maulanaadib" }]
+keywords = ["obsidian", "second-brain", "ai-agents", "git", "llm-wiki", "multi-agent"]
+dependencies = []
+
+[project.scripts]
+brainvester = "brainvester.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

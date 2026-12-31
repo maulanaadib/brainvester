@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from .capture import write_capture
+from .leader_lock import acquire_leader_lease, release_leader_lease
+from .sync_vault import sync_vault
+
+VAULT_GITIGNORE = """# Obsidian UI & cache
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/workspaces.json
+.obsidian/graph.json
+.obsidian/plugins/*/data.json
+
+# Local runtime state, lockfiles & hybrid search indexes
+.brain/local/
+*.tmp
+*.bak
+*.lock
+*.sqlite
+*.sqlite3
+*.db
+.qmd/
+.embeddings/
+vector_store/
+
+# Heavy binaries (extract text to raw/clippings/*.md instead)
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.mp4
+*.mov
+*.mp3
+*.wav
+*.m4a
+*.zip
+*.tar.gz
+*.7z
+*.exe
+*.bin
+*.docx
+*.xlsx
+*.pptx
+
+# Secrets & OS junk
+.env
+.env.*
+*.pem
+*.key
+.DS_Store
+Thumbs.db
+desktop.ini
+*.sync-conflict-*
+"""
+
+VAULT_GITATTRIBUTES = "* text=auto eol=lf\n"
+
+STARTER_FILES: dict[str, str] = {
+    ".gitignore": VAULT_GITIGNORE,
+    ".gitattributes": VAULT_GITATTRIBUTES,
+    "_SCHEMA.md": (
+        "# Second Brain Schema\n\n"
+        "- `raw/` is append-only (never rewritten by compiler).\n"
+        "- `crew/events/` stores 3-5 line cross-agent handoff notes (unique file per event).\n"
+        "- `wiki/` is maintained by the active single-writer compiler using AI-first format "
+        "(`## For future agent` at top, YAML frontmatter, and `<!-- @user -->` blocks preserved).\n"
+        "- Changes to `_SCHEMA.md` must go through a Pull Request (`proposal/*`).\n"
+    ),
+    "CRITICAL_FACTS.md": (
+        "---\nupdated: YYYY-MM-DD\n---\n\n"
+        "# Critical Facts (~120 tokens max)\n\n"
+        "- **Owner:** <Your Name>\n"
+        "- **Timezone:** Asia/Jakarta (WIB)\n"
+        "- **Active Projects:** <List 2-4 active projects>\n"
+        "- **Preferences:** <Language & working style>\n"
+    ),
+    "SOUL.md": "# Soul & Long-Term Direction\n\nFill this from 40-questions reflections.\n",
+    "index.md": "# Wiki Index\n\n<!-- One line per wiki page maintained by compiler -->\n",
+    "log.md": "# Compiler Log\n\n<!-- Chronological ingest/lint log and processed SHA-256 hashes -->\n",
+}
+
+STARTER_DIRS = [
+    "raw/inbox",
+    "raw/clippings",
+    "wiki/projects",
+    "wiki/concepts",
+    "wiki/decisions",
+    "wiki/entities",
+    "wiki/reviews",
+    "crew/events",
+    ".brain/local",
+]
+
+
+def _resolve_vault(arg_vault: str | None) -> Path:
+    raw = arg_vault or os.environ.get("OBSIDIAN_VAULT_PATH") or "."
+    return Path(raw).expanduser().resolve()
+
+
+def cmd_init(vault: Path) -> int:
+    for rel_dir in STARTER_DIRS:
+        dir_path = vault / rel_dir
+        dir_path.mkdir(parents=True, exist_ok=True)
+        if not rel_dir.startswith(".brain/local"):
+            keep = dir_path / ".gitkeep"
+            if not keep.exists():
+                keep.write_text("", encoding="utf-8")
+    for rel_file, body in STARTER_FILES.items():
+        target = vault / rel_file
+        if not target.exists():
+            target.write_text(body, encoding="utf-8")
+    print(f"Initialized brainvester vault structure at: {vault}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="brainvester",
+        description="Git-backed multi-agent Second Brain CLI for Obsidian vaults",
+    )
+    parser.add_argument("--vault", help="Path to local Obsidian vault (or set OBSIDIAN_VAULT_PATH)")
+    parser.add_argument("--device", help="Device label (default: hostname)")
+
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("init", help="Scaffold 3-layer Obsidian Second Brain structure in a private repo")
+
+    p_sync = sub.add_parser(
+        "sync",
+        help="Run one atomic sync cycle (secret guard -> commit -> pull --rebase -> push)",
+    )
+    p_sync.add_argument("--branch", default="main")
+
+    p_cap = sub.add_parser("capture", help="Atomically write a unique note to raw/inbox or crew/events")
+    p_cap.add_argument("--kind", choices=["inbox", "event"], default="event")
+    p_cap.add_argument("--agent", required=True, help="Agent name (e.g. claudecode, opencode, hermes, orca)")
+    p_cap.add_argument("--project", help="Optional project name")
+    p_cap.add_argument("--text", help="Note content (or pipe via stdin)")
+
+    p_elect = sub.add_parser("elect-test", help="Test atomic leader lease acquire & immediate release")
+    p_elect.add_argument("--ttl", type=int, default=20)
+    p_elect.add_argument("--jitter", type=float, default=3.0)
+
+    args = parser.parse_args(argv)
+    vault = _resolve_vault(args.vault)
+
+    if args.command == "init":
+        return cmd_init(vault)
+
+    if args.command == "sync":
+        result = sync_vault(vault, device=args.device, branch=args.branch)
+        print(json.dumps(result, indent=2))
+        return 0 if result["status"] in ("synced", "skipped", "offline", "empty") else 1
+
+    if args.command == "capture":
+        content = args.text if args.text is not None else sys.stdin.read()
+        if not content.strip():
+            print("Error: empty capture content.", file=sys.stderr)
+            return 2
+        created = write_capture(
+            vault,
+            kind=args.kind,
+            agent=args.agent,
+            content=content,
+            device=args.device,
+            project=args.project,
+        )
+        print(f"Captured: {created}")
+        return 0
+
+    if args.command == "elect-test":
+        token = acquire_leader_lease(
+            vault, device=args.device, ttl_minutes=args.ttl, max_jitter_sec=args.jitter
+        )
+        if not token:
+            print(json.dumps({"elected": False, "reason": "another leader holds an active lease"}))
+            return 0
+        try:
+            print(json.dumps({"elected": True, "lease": token.__dict__}, indent=2))
+        finally:
+            released = release_leader_lease(vault, token)
+            print(json.dumps({"released": released}))
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
