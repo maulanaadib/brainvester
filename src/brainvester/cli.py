@@ -8,6 +8,13 @@ from pathlib import Path
 
 from .capture import write_capture
 from .leader_lock import acquire_leader_lease, release_leader_lease
+from .scheduler import (
+    DEFAULT_TASK_NAME,
+    build_schedule_artifacts,
+    install_schedule,
+    schedule_status,
+    uninstall_schedule,
+)
 from .sync_vault import sync_vault
 
 VAULT_GITIGNORE = """# Obsidian UI & cache
@@ -148,6 +155,30 @@ def main(argv: list[str] | None = None) -> int:
     p_elect.add_argument("--ttl", type=int, default=20)
     p_elect.add_argument("--jitter", type=float, default=3.0)
 
+    p_sched = sub.add_parser(
+        "schedule",
+        help="Manage background auto-sync scheduler (5-min interval + logon + on-wake)",
+    )
+    sched_sub = p_sched.add_subparsers(dest="schedule_action", required=True)
+
+    p_s_prev = sched_sub.add_parser("preview", help="Render scheduler config without installing")
+    p_s_prev.add_argument("--interval", type=int, default=5, help="Interval in minutes (default: 5)")
+    p_s_prev.add_argument("--branch", default="main")
+    p_s_prev.add_argument("--platform", choices=["auto", "windows", "linux"], default="auto")
+    p_s_prev.add_argument("--task-name", default=DEFAULT_TASK_NAME)
+
+    p_s_inst = sched_sub.add_parser("install", help="Install background auto-sync scheduler on this OS")
+    p_s_inst.add_argument("--interval", type=int, default=5, help="Interval in minutes (default: 5)")
+    p_s_inst.add_argument("--branch", default="main")
+    p_s_inst.add_argument("--task-name", default=DEFAULT_TASK_NAME)
+    p_s_inst.add_argument("--dry-run", action="store_true")
+
+    p_s_uninst = sched_sub.add_parser("uninstall", help="Remove installed auto-sync scheduler")
+    p_s_uninst.add_argument("--task-name", default=DEFAULT_TASK_NAME)
+
+    p_s_stat = sched_sub.add_parser("status", help="Check installed auto-sync scheduler status")
+    p_s_stat.add_argument("--task-name", default=DEFAULT_TASK_NAME)
+
     args = parser.parse_args(argv)
     vault = _resolve_vault(args.vault)
 
@@ -188,6 +219,46 @@ def main(argv: list[str] | None = None) -> int:
             released = release_leader_lease(vault, token)
             print(json.dumps({"released": released}))
         return 0
+
+    if args.command == "schedule":
+        if args.schedule_action == "preview":
+            artifacts = build_schedule_artifacts(
+                vault,
+                interval_minutes=args.interval,
+                device=args.device,
+                branch=args.branch,
+                target_platform=args.platform,
+                task_name=args.task_name,
+            )
+            for fname, body in artifacts.files.items():
+                print(f"=== {fname} ===")
+                print(body.rstrip())
+                print()
+            for note in artifacts.notes:
+                print(f"NOTE: {note}")
+            return 0
+
+        if args.schedule_action == "install":
+            res = install_schedule(
+                vault,
+                interval_minutes=args.interval,
+                device=args.device,
+                branch=args.branch,
+                task_name=args.task_name,
+                dry_run=args.dry_run,
+            )
+            print(json.dumps(res, indent=2))
+            return 0 if res["status"] in ("installed", "dry_run", "written_manual_enable") else 1
+
+        if args.schedule_action == "uninstall":
+            res = uninstall_schedule(task_name=args.task_name)
+            print(json.dumps(res, indent=2))
+            return 0
+
+        if args.schedule_action == "status":
+            res = schedule_status(task_name=args.task_name)
+            print(json.dumps(res, indent=2))
+            return 0
 
     return 1
 

@@ -1,0 +1,21 @@
+# Brainvester Roadmap & TODO
+
+- [x] **0. Bootstrap Repo & Push v0.1 Core**
+  - `git init`, commit core CLI (`init`, `sync`, `capture`, `elect-test`), `secret_guard`, `sync_vault`, `leader_lock`, dan push ke `origin/main`.
+- [x] **1. Verifikasi Final Test & Install Lokal (`pip install -e .`)**
+  - Konfirmasi seluruh test suite `unittest` hijau (4/4 OK).
+  - Jalankan `pip install -e .` di WindowsPCAgent dan verifikasi perintah `python -m brainvester --help`.
+- [x] **2. Modul 1 — Auto-Scheduler (5-Menit + On-Logon/On-Wake)**
+  - Tambah modul `scheduler.py` (cross-platform Windows Task Scheduler + Linux systemd user timer / cron fallback).
+  - CLI: `brainvester schedule install | uninstall | status | preview`.
+  - Mendukung jadwal berkala tiap 5 menit + pemicu saat login/bangun dari sleep (Event ID 1 Power-Troubleshooter / Logon) dengan opsi `--dry-run`.
+  - Tambah unit test untuk generator konfigurasi scheduler Windows & Linux (4/4 OK).
+- [ ] **3. Modul 2 — MCP Server & Agent Skills Bridge**
+  - Tambah `mcp_server.py` (JSON-RPC 2.0 over stdio, zero external dependency) dengan tools: `brain_recall`, `brain_capture`, `brain_search`, `brain_read_wiki`, `brain_sync`.
+  - Tambah generator/exporter Agent Skills & konfigurasi bridge (`brainvester bridge export`) untuk Claude Code (hooks + skill), OpenCode, Hermes, Orca, dan T3 Code.
+  - Tambah unit test untuk protokol MCP stdio dan output bridge/skills.
+- [ ] **4. Modul 3 — Compiler Runner (`brainvester compile`)**
+  - Tambah `compiler.py` untuk memproses delta `raw/inbox/` berbasis hash SHA-256 yang tercatat di `log.md`.
+  - Integrasi otomatis dengan `acquire_leader_lease` / `release_leader_lease` agar tetap single-writer lintas perangkat.
+  - Mendukung backend pluggable (eksternal CLI/API LLM via env atau mode `--dry-run` / `--plan-only` untuk audit delta), menjaga blok `<!-- @user -->`, menjalankan lint (`orphan notes` & missing frontmatter), memperbarui `index.md` & `log.md`, serta mendorong usulan `_SCHEMA.md` ke branch `proposal/schema-YYYY-MM-DD`.
+  - Tambah integration test untuk delta tracking, lint, dan leader-guarded compile.
